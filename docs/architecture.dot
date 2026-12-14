@@ -1,0 +1,41 @@
+digraph NovaTech {
+ graph [rankdir=TB, bgcolor="#ffffff", pad="0.3", nodesep="0.38", ranksep="0.60", splines=polyline, fontname="DejaVu Sans", label="NOVATECH  /  AI CUSTOMER SUPPORT\nSystem architecture • six n8n workflows", labelloc=t, labeljust=l, fontsize=22, fontcolor="#14243a"];
+ node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=11, margin="0.20,0.13", color="#a5b7cc", fillcolor="#f1f5fa", fontcolor="#14243a", penwidth=1.2];
+ edge [fontname="DejaVu Sans", fontsize=9, color="#71829a", fontcolor="#43566e", arrowsize=0.7];
+ customer [label="CUSTOMER\nTelegram support bot", fillcolor="#e4f0ff", color="#6298d8"];
+ operator [label="OPERATOR\nPrivate Telegram bot", fillcolor="#fff0e3", color="#d8a16b"];
+ {rank=same; customer; operator;}
+ subgraph cluster_n8n {
+ label="n8n  /  orchestration"; labeljust=l; fontsize=14; fontcolor="#324965"; color="#c8d4e3"; style="rounded"; margin=20;
+ intake [label="01  Customer Message Intake\nValidate • persist • deduplicate\nTicket context • AI classification\nRoute • create tickets • notify staff", fillcolor="#e4f0ff", color="#6298d8"];
+ staff [label="04  Operator Ticket Management\nAuthorize • parse commands\nCustomer replies • history • status", fillcolor="#fff0e3", color="#d8a16b"];
+ {rank=same; intake; staff;}
+ ingest [label="02  Knowledge Base Ingestion\nManual policy import\nDocument loader + embeddings", fillcolor="#e9f6ef", color="#7eb698"];
+ rag [label="03  Knowledge Base Answer\nRetrieve top 3 • generate answer\nReturn answer + needs_human", fillcolor="#e9f6ef", color="#7eb698"];
+ order [label="05  Order Status Integration\nExtract order number\nFilter by customer • format result", fillcolor="#e9f6ef", color="#7eb698"];
+ monitor [label="06  Error Handling & Monitoring\nError Trigger • normalize • log\nSend operator alert", fillcolor="#fcebef", color="#d18a99"];
+ {rank=same; ingest; rag; order; monitor;}
+ intake -> rag [label="knowledge / result", dir=both];
+ intake -> order [label="order / result", dir=both];
+ intake -> monitor [label="failure", style=dashed, color="#bd697b"];
+ staff -> monitor [label="failure", style=dashed, color="#bd697b"];
+ }
+ customer -> intake [label="messages / answers",dir=both];
+ operator -> staff [label="commands / results",dir=both];
+ subgraph cluster_services {
+ label="External services  /  persistence & AI"; labeljust=l; fontsize=14; fontcolor="#324965"; color="#c8d4e3"; style="rounded"; margin=20;
+ ai [label="OpenAI\nChat models • embeddings",fillcolor="#f0eaff",color="#a693d7"];
+ db [label="Supabase PostgreSQL\ncustomers • messages • support_tickets\noperator_replies • orders • error_logs\nconversation history view",fillcolor="#e6f5f1",color="#6da99a"];
+ vector [label="Supabase pgvector\ndocuments • 1536 dimensions\nmatch_documents RPC",fillcolor="#e6f5f1",color="#6da99a"];
+ {rank=same; ai; vector; db;}
+ }
+ intake -> ai [color="#a693d7"];
+ intake -> db [dir=both];
+ staff -> db [dir=both];
+ ingest -> ai [color="#a693d7"];
+ ingest -> vector [label="insert"];
+ rag -> ai [color="#a693d7"];
+ rag -> vector [label="retrieve",dir=both];
+ order -> db [label="lookup",dir=both];
+ monitor -> db [label="log"];
+}

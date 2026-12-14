@@ -1,0 +1,145 @@
+{
+  "name": "06 - Error Handling & Monitoring",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "7274567d-f355-436a-9215-33320f1de790",
+      "name": "Catch Workflow Error"
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\n\nconst execution = data.execution ?? {};\nconst workflow = data.workflow ?? {};\nconst trigger = data.trigger ?? {};\n\nreturn [{\n  json: {\n    workflow_id: String(workflow.id ?? ''),\n    workflow_name: workflow.name ?? 'Unknown Workflow',\n    execution_id: String(execution.id ?? ''),\n    execution_url: execution.url ?? '',\n    failed_node:\n      execution.lastNodeExecuted ??\n      trigger.error?.node?.name ??\n      'Unknown Node',\n    error_message: String(\n      execution.error?.message ??\n      trigger.error?.message ??\n      'Unknown Error'\n    ).slice(0, 2000),\n    execution_mode:\n      execution.mode ??\n      trigger.mode ??\n      'unknown',\n    status: 'new',\n    created_at: new Date().toISOString()\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "faf9cd33-5329-4d97-a970-b4de63532639",
+      "name": "Normalize Error Data"
+    },
+    {
+      "parameters": {
+        "tableId": "error_logs",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "workflow_id",
+              "fieldValue": "={{ $json.workflow_id }}"
+            },
+            {
+              "fieldId": "workflow_name",
+              "fieldValue": "={{ $json.workflow_name }}"
+            },
+            {
+              "fieldId": "execution_id",
+              "fieldValue": "={{ $json.execution_id }}"
+            },
+            {
+              "fieldId": "execution_url",
+              "fieldValue": "={{ $json.execution_url }}"
+            },
+            {
+              "fieldId": "failed_node",
+              "fieldValue": "={{ $json.failed_node }}"
+            },
+            {
+              "fieldId": "error_message",
+              "fieldValue": "={{ $json.error_message }}"
+            },
+            {
+              "fieldId": "execution_mode",
+              "fieldValue": "={{ $json.execution_mode }}"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "={{ $json.status }}"
+            },
+            {
+              "fieldId": "created_at",
+              "fieldValue": "={{ $json.created_at }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        448,
+        0
+      ],
+      "id": "988ff0b5-7ecb-4257-9959-102f7283b8c3",
+      "name": "Save Error Log",
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "chatId": "0",
+        "text": "={{ (() => {\n  const d = $('Normalize Error Data').first().json;\n  const esc = v => String(v ?? '')\n    .replace(/&/g, '&amp;')\n    .replace(/</g, '&lt;')\n    .replace(/>/g, '&gt;');\n\n  return `🚨 <b>SYSTEM ERROR — NOVATECH</b>\n━━━━━━━━━━━━━━━━━━\n\n⚙️ <b>Workflow:</b>\n${esc(d.workflow_name)}\n\n🔴 <b>Failed Node:</b>\n${esc(d.failed_node)}\n\n🆔 <b>Execution ID:</b> ${esc(d.execution_id)}\n\n💾 <b>Database Log:</b> ${$json.id != null ? '✅ Saved' : '❌ Not confirmed'}\n\n🔗 <b>Execution:</b>\n${esc(d.execution_url || 'Unavailable')}\n\n━━━━━━━━━━━━━━━━━━\n⚠️ Необхідно перевірити виконання workflow.`;\n})() }}\n",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        672,
+        0
+      ],
+      "id": "5225550a-1c80-4ef7-9c2c-622783926bf4",
+      "name": "Send Error Alert"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Catch Workflow Error": {
+      "main": [
+        [
+          {
+            "node": "Normalize Error Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Error Data": {
+      "main": [
+        [
+          {
+            "node": "Save Error Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Error Log": {
+      "main": [
+        [
+          {
+            "node": "Send Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "nodeGroups": [],
+  "tags": []
+}

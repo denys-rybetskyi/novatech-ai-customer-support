@@ -1,0 +1,229 @@
+{
+  "name": "05 - Order Status Integration",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "customer_id",
+              "type": "number"
+            },
+            {
+              "name": "chat_id",
+              "type": "number"
+            },
+            {
+              "name": "message_id",
+              "type": "number"
+            },
+            {
+              "name": "message_text"
+            },
+            {
+              "name": "category"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "3adb1df5-e6cd-49da-b1e7-70445525e323",
+      "name": "Receive Order Request"
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst text = String(data.message_text ?? '').trim();\n\nif (\n  !Number.isSafeInteger(data.customer_id) ||\n  data.customer_id <= 0\n) {\n  throw new Error('Invalid customer_id');\n}\n\nconst match =\n  text.match(/(?:№|#)\\s*(\\d{1,12})(?!\\d)/u) ||\n  text.match(/(?:замовлення|заказ|order)\\s+(\\d{1,12})(?!\\d)/iu) ||\n  text.match(/^(\\d{1,12})$/);\n\nconst orderNumber = match ? Number(match[1]) : null;\n\nreturn [{\n  json: {\n    ...data,\n    order_number: orderNumber,\n    search_type: orderNumber !== null\n      ? 'specific'\n      : 'all'\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "490c8e48-f1f2-4acc-ab03-25595f0cd7e1",
+      "name": "Extract Order Number"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "fce8a7e6-64c8-4ae1-8d89-30c6163f677f",
+              "leftValue": "={{ $json.search_type }}",
+              "rightValue": "specific",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        448,
+        0
+      ],
+      "id": "0c0f52e4-3875-4354-baa4-991eaea98c33",
+      "name": "Check Order Number"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "orders",
+        "limit": 1,
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "customer_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.customer_id }}"
+            },
+            {
+              "keyName": "order_number",
+              "condition": "eq",
+              "keyValue": "={{ $json.order_number }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        704,
+        -144
+      ],
+      "id": "7e7e9b4c-8dcc-454f-b1ae-de5c27166a08",
+      "name": "Find Specific Order",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "orders",
+        "limit": 6,
+        "orderBy": "created_at.desc,order_number.desc",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "customer_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.customer_id }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        704,
+        128
+      ],
+      "id": "1e730be3-4842-4487-b533-609b7f94fa59",
+      "name": "Find Customer Orders",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const request = $('Extract Order Number').first().json;\n\nconst orders = $input.all()\n  .map(item => item.json)\n  .filter(row =>\n    row.order_number != null &&\n    String(row.customer_id) === String(request.customer_id) &&\n    (\n      request.search_type === 'all' ||\n      String(row.order_number) === String(request.order_number)\n    )\n  );\n\nconst statuses = {\n  processing: '🟡 Обробляється',\n  confirmed: '🔵 Підтверджено',\n  shipped: '🚚 Відправлено',\n  delivered: '✅ Доставлено',\n  cancelled: '❌ Скасовано'\n};\n\nconst esc = value => String(value ?? '')\n  .replace(/&/g, '&amp;')\n  .replace(/</g, '&lt;')\n  .replace(/>/g, '&gt;');\n\nconst formatDate = value => {\n  if (!value) return 'Не визначено';\n\n  const [year, month, day] = value.split('-');\n  return `${day}.${month}.${year}`;\n};\n\nlet answer = '';\n\nif (orders.length === 0) {\n\n  answer = request.search_type === 'specific'\n    ? '❌ Замовлення з таким номером не знайдено серед ваших замовлень.'\n    : '📦 У вашому профілі поки немає замовлень.';\n\n} else if (orders.length === 1) {\n\n  const order = orders[0];\n\n  answer = [\n    `📦 <b>ЗАМОВЛЕННЯ №${order.order_number}</b>`,\n    '━━━━━━━━━━━━━━━━━━',\n    '',\n    `🛍 <b>Товар:</b> ${esc(order.product_name)}`,\n    `📊 <b>Статус:</b> ${statuses[order.status] ?? 'Невідомий'}`,\n    `💳 <b>Сума:</b> ${esc(order.total_amount)} ${esc(order.currency)}`,\n    '',\n    `🚚 <b>Доставка:</b> ${esc(order.delivery_provider || 'Не визначено')}`,\n    `📍 <b>Трек-номер:</b> ${esc(order.tracking_number || 'Ще немає')}`,\n    `📅 <b>Очікувана доставка:</b> ${esc(formatDate(order.estimated_delivery))}`,\n    '',\n    '━━━━━━━━━━━━━━━━━━',\n    'Дякуємо за звернення до NovaTech Store!'\n  ].join('\\n');\n\n} else {\n\n  const visibleOrders = orders.slice(0, 5);\n\n  const blocks = visibleOrders.map(order =>\n    [\n      `<b>Замовлення №${order.order_number}</b>`,\n      `🛍 ${esc(order.product_name)}`,\n      `📊 ${statuses[order.status] ?? 'Невідомий'}`\n    ].join('\\n')\n  );\n\n  answer = [\n    '📦 <b>ВАШІ ЗАМОВЛЕННЯ</b>',\n    '━━━━━━━━━━━━━━━━━━',\n    '',\n    `Показано замовлень: ${visibleOrders.length}`,\n    '',\n    blocks.join('\\n\\n━━━━━━━━━━━━━━━━━━\\n\\n'),\n    '',\n    orders.length > 5\n      ? 'ℹ️ Показано останні 5 замовлень.'\n      : '',\n    '',\n    'Для деталей напишіть, наприклад:',\n    `Статус замовлення №${visibleOrders[0].order_number}`\n  ].join('\\n');\n\n}\n\nreturn [{\n  json: {\n    customer_id: request.customer_id,\n    chat_id: request.chat_id,\n    message_id: request.message_id,\n    category: 'order_status',\n    order_number: request.order_number,\n    order_found: orders.length > 0,\n    orders_found: orders.length,\n    answer: answer,\n    needs_human: false\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1024,
+        0
+      ],
+      "id": "57d0086b-916c-466e-bd86-34ea3c474577",
+      "name": "Format Order Result"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Receive Order Request": {
+      "main": [
+        [
+          {
+            "node": "Extract Order Number",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Order Number": {
+      "main": [
+        [
+          {
+            "node": "Check Order Number",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Order Number": {
+      "main": [
+        [
+          {
+            "node": "Find Specific Order",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Find Customer Orders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Specific Order": {
+      "main": [
+        [
+          {
+            "node": "Format Order Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Customer Orders": {
+      "main": [
+        [
+          {
+            "node": "Format Order Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "nodeGroups": [],
+  "tags": []
+}
